@@ -1,0 +1,9 @@
+cohort_id	study_accession	geo_accession	tissue	library_layout	ena_runs	retained_samples	excluded_non_healthy	excluded_missing_age	excluded_other	age_min	age_median	age_max	sex_female	sex_male	sex_unknown
+GSE167186_skeletal_muscle	PRJNA703726	GSE167186	skeletal_muscle	SINGLE	93	48	28	0	17	18.0	65.5	87.0	0	0	48
+GSE164471_skeletal_muscle	PRJNA690800	GSE164471	skeletal_muscle	SINGLE	53	53	0	0	0	22.0	52.0	83.0	20	33	0
+GSE226189_dermal_fibroblast	PRJNA939148	GSE226189	dermal_fibroblast	PAIRED	82	82	0	0	0	22.0	52.0	89.0	35	47	0
+GSE113957_dermal_fibroblast	PRJNA454681	GSE113957	dermal_fibroblast	SINGLE	143	133	10	0	0	1.0	46.0	96.0	34	99	0
+GSE123658_whole_blood	PRJNA509461	GSE123658	whole_blood	PAIRED	82	43	39	0	0	19.0	41.0	68.0	22	21	0
+GSE348248_whole_blood	PRJNA1533313	GSE348248	whole_blood	PAIRED	60	30	30	0	0	30.0	38.5	49.0	11	19	0
+GSE306796_subcutaneous_adipose	PRJNA1312127	GSE306796	subcutaneous_adipose	PAIRED	32	32	0	0	0	23.0	30.0	46.0	22	10	0
+GSE205668_subcutaneous_adipose	PRJNA847049	GSE205668	subcutaneous_adipose	PAIRED	61	35	26	0	0	0.4	8.1	16.0	13	22	0

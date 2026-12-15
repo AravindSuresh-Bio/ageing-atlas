@@ -1,0 +1,147 @@
+# Open-access human bulk RNA-seq ageing cohorts with donor age, sex, and healthy tissue metadata.
+# Every study_accession and geo_accession below was verified against the ENA Portal API
+# and NCBI GEO SOFT records. All tissues use canonical snake_case identifiers so every
+# tissue has at least two independent cohorts for pyComBat batch correction.
+
+cohorts:
+  - cohort_id: GSE167186_skeletal_muscle
+    study_accession: PRJNA703726
+    reported_study_accession: PRJNA703331
+    geo_accession: GSE167186
+    tissue: skeletal_muscle
+    assay_type: bulk RNA-seq
+    allowed_library_layouts:
+      - SINGLE
+    healthy_rules:
+      include_characteristics:
+        group:
+          - Young Healthy
+          - Old Healthy
+      exclude_characteristics:
+        group:
+          - Sarcopenia
+          - UNCLASSIFIED
+          - Young
+          - Old
+    notes: >
+      PRJNA703331 has 0 runs in ENA; PRJNA703726 is the verified BioProject linked to GSE167186.
+      GSE167186 contains 76 SINGLE-end bulk RNA-seq biopsies (Young Healthy, Old Healthy, Sarcopenia,
+      UNCLASSIFIED) plus 17 PAIRED-end 10x Genomics snRNA-seq libraries (Young, Old). Filtering to
+      group in {Young Healthy, Old Healthy} and library_layout=SINGLE isolates the 48 healthy bulk
+      skeletal muscle samples with numeric donor age (18-87 yrs). Donor sex is omitted in GEO SOFT
+      and BioSample XML and is inferred post-Salmon via XIST vs RPS4Y1/DDX3Y expression.
+
+  - cohort_id: GSE164471_skeletal_muscle
+    study_accession: PRJNA690800
+    geo_accession: GSE164471
+    tissue: skeletal_muscle
+    assay_type: bulk RNA-seq
+    allowed_library_layouts:
+      - SINGLE
+    healthy_rules:
+      require_all_healthy: true
+    notes: >
+      Replaces GSE157585 (PRJNA662072), whose GEO SOFT and BioSample XML metadata lack individual
+      numeric donor ages. GSE164471 ("Skeletal Muscle Transcriptome in Healthy Aging") provides
+      53 open-access vastus lateralis bulk RNA-seq samples from healthy adults aged 22-83 yrs
+      with donor sex (33 male, 20 female).
+
+  - cohort_id: GSE226189_dermal_fibroblast
+    study_accession: PRJNA939148
+    reported_study_accession: PRJNA939193
+    geo_accession: GSE226189
+    tissue: dermal_fibroblast
+    assay_type: bulk RNA-seq
+    allowed_library_layouts:
+      - PAIRED
+    healthy_rules:
+      require_all_healthy: true
+    notes: >
+      PRJNA939193 belongs to an unrelated AAV study; PRJNA939148 is the verified BioProject linked
+      to GSE226189 (82 primary skin/dermal fibroblast RNA-seq samples from healthy donors aged
+      22-89 yrs, both sexes). Merged with GSE113957 under canonical tissue dermal_fibroblast.
+
+  - cohort_id: GSE113957_dermal_fibroblast
+    study_accession: PRJNA454681
+    geo_accession: GSE113957
+    tissue: dermal_fibroblast
+    assay_type: bulk RNA-seq
+    allowed_library_layouts:
+      - SINGLE
+    healthy_rules:
+      include_characteristics:
+        disease:
+          - Normal
+      exclude_characteristics:
+        disease:
+          - HGPS
+    notes: >
+      143 human dermal fibroblast bulk RNA-seq samples; filtering strictly to disease=Normal
+      removes 10 Hutchinson-Gilford Progeria Syndrome (HGPS) samples and retains 133 healthy
+      donors aged 1-96 yrs with sex metadata.
+
+  - cohort_id: GSE123658_whole_blood
+    study_accession: PRJNA509461
+    geo_accession: GSE123658
+    tissue: whole_blood
+    assay_type: bulk RNA-seq
+    allowed_library_layouts:
+      - PAIRED
+    healthy_rules:
+      include_characteristics:
+        patient diagnosis:
+          - healthy
+      exclude_characteristics:
+        patient diagnosis:
+          - type 1 diabetes
+    notes: >
+      Verified open-access human whole-blood RNA-seq cohort (Transimmunom). Filtering strictly to
+      patient diagnosis=healthy retains 43 healthy volunteers aged 19-68 yrs with sex metadata.
+
+  - cohort_id: GSE348248_whole_blood
+    study_accession: PRJNA1533313
+    geo_accession: GSE348248
+    tissue: whole_blood
+    assay_type: bulk RNA-seq
+    allowed_library_layouts:
+      - PAIRED
+    healthy_rules:
+      include_characteristics:
+        practice status:
+          - control
+    notes: >
+      Verified open-access human whole-blood total RNA-seq cohort. Filtering strictly to
+      practice status=control retains 30 lifestyle-matched non-practitioner healthy adults aged
+      30-49 yrs with sex metadata.
+
+  - cohort_id: GSE306796_subcutaneous_adipose
+    study_accession: PRJNA1312127
+    geo_accession: GSE306796
+    tissue: subcutaneous_adipose
+    assay_type: bulk RNA-seq
+    allowed_library_layouts:
+      - PAIRED
+    healthy_rules:
+      require_all_healthy: true
+    notes: >
+      Verified open-access human subcutaneous adipose tissue (abdominal, gluteal, thigh depots)
+      bulk RNA-seq cohort across healthy adults aged 23-46 yrs with sex metadata.
+
+  - cohort_id: GSE205668_subcutaneous_adipose
+    study_accession: PRJNA847049
+    geo_accession: GSE205668
+    tissue: subcutaneous_adipose
+    assay_type: bulk RNA-seq
+    allowed_library_layouts:
+      - PAIRED
+    healthy_rules:
+      include_characteristics:
+        disease state:
+          - normal_weight
+      exclude_characteristics:
+        disease state:
+          - obese
+    notes: >
+      Verified open-access human subcutaneous adipose tissue (SAT) bulk RNA-seq cohort.
+      Filtering strictly to disease state=normal_weight excludes obese donors and retains 35
+      healthy normal-weight individuals aged 0.4-16.0 yrs with sex metadata.

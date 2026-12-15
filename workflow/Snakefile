@@ -1,0 +1,226 @@
+"""Snakemake workflow for decoy-aware GRCh38 GENCODE v47 Salmon quantification
+and downstream batch harmonization on University of Bristol BluePebble HPC.
+
+Raw .fastq.gz files are streamed per sample into temporary node-local scratch
+storage, QC-trimmed with fastp, quantified with Salmon, and deleted immediately.
+"""
+
+import csv
+from pathlib import Path
+
+SAMPLES_TSV = config.get("samples_tsv", "config/samples.tsv")
+GENCODE_DIR = Path(config.get("gencode_dir", "resources/gencode_v47"))
+RESULTS_DIR = Path(config.get("results_dir", "results"))
+
+GENCODE_BASE_URL = "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_47"
+GENOME_URL = f"{GENCODE_BASE_URL}/GRCh38.primary_assembly.genome.fa.gz"
+TRANSCRIPTS_URL = f"{GENCODE_BASE_URL}/gencode.v47.transcripts.fa.gz"
+GTF_URL = f"{GENCODE_BASE_URL}/gencode.v47.annotation.gtf.gz"
+
+
+def load_samples(path: str) -> dict[str, dict[str, str]]:
+    sample_map: dict[str, dict[str, str]] = {}
+    tsv_path = Path(path)
+    if not tsv_path.exists():
+        return sample_map
+    with tsv_path.open("r", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh, delimiter="\t"):
+            run_id = row["run_accession"].strip()
+            if run_id:
+                sample_map[run_id] = row
+    return sample_map
+
+
+SAMPLES = load_samples(SAMPLES_TSV)
+RUNS = sorted(SAMPLES.keys())
+
+
+rule all:
+    input:
+        expand(str(RESULTS_DIR / "salmon" / "{run}" / "quant.sf"), run=RUNS),
+        expand(str(RESULTS_DIR / "fastp" / "{run}" / "fastp.json"), run=RUNS),
+        str(RESULTS_DIR / "harmonized" / "senmayo_scores.tsv"),
+        str(RESULTS_DIR / "harmonized" / "sex_inference_qc.tsv"),
+        str(RESULTS_DIR / "validation" / "pca_before_after_pycombat.png"),
+        str(RESULTS_DIR / "validation" / "senmayo_vs_age.png"),
+        str(RESULTS_DIR / "validation" / "sex_inference_scatter.png"),
+
+
+rule download_gencode_refs:
+    output:
+        genome=str(GENCODE_DIR / "GRCh38.primary_assembly.genome.fa.gz"),
+        transcripts=str(GENCODE_DIR / "gencode.v47.transcripts.fa.gz"),
+        gtf=str(GENCODE_DIR / "gencode.v47.annotation.gtf.gz"),
+    log:
+        str(RESULTS_DIR / "logs" / "download_gencode_refs.log"),
+    threads: 4
+    shell:
+        r"""
+        set -euo pipefail
+        mkdir -p "$(dirname {output.genome})" "$(dirname {log})"
+        aria2c -x 4 -s 4 -k 1M --max-tries=5 --retry-wait=5 \
+            -d "$(dirname {output.genome})" -o "$(basename {output.genome})" \
+            "{GENOME_URL}" > "{log}" 2>&1
+        aria2c -x 4 -s 4 -k 1M --max-tries=5 --retry-wait=5 \
+            -d "$(dirname {output.transcripts})" -o "$(basename {output.transcripts})" \
+            "{TRANSCRIPTS_URL}" >> "{log}" 2>&1
+        aria2c -x 4 -s 4 -k 1M --max-tries=5 --retry-wait=5 \
+            -d "$(dirname {output.gtf})" -o "$(basename {output.gtf})" \
+            "{GTF_URL}" >> "{log}" 2>&1
+        """
+
+
+rule build_salmon_index:
+    input:
+        genome=str(GENCODE_DIR / "GRCh38.primary_assembly.genome.fa.gz"),
+        transcripts=str(GENCODE_DIR / "gencode.v47.transcripts.fa.gz"),
+    output:
+        index_dir=directory(str(GENCODE_DIR / "salmon_index")),
+        sentinel=str(GENCODE_DIR / "salmon_index" / "pos.bin"),
+    log:
+        str(RESULTS_DIR / "logs" / "build_salmon_index.log"),
+    threads: 16
+    shell:
+        r"""
+        set -euo pipefail
+        mkdir -p "$(dirname {log})"
+        WORK_TMP="${{TMPDIR:-/tmp}}/salmon_idx_$$"
+        mkdir -p "$WORK_TMP"
+        trap 'rm -rf "$WORK_TMP"' EXIT
+
+        grep "^>" <(gzip -dc "{input.genome}") | cut -d " " -f 1 | sed 's/>//g' > "$WORK_TMP/decoys.txt"
+        cat "{input.transcripts}" "{input.genome}" > "$WORK_TMP/gentrome.fa.gz"
+
+        salmon index \
+            -t "$WORK_TMP/gentrome.fa.gz" \
+            -d "$WORK_TMP/decoys.txt" \
+            -p {threads} \
+            --gencode \
+            -i "{output.index_dir}" > "{log}" 2>&1
+        """
+
+
+rule quantify_sample:
+    input:
+        index_dir=str(GENCODE_DIR / "salmon_index"),
+        sentinel=str(GENCODE_DIR / "salmon_index" / "pos.bin"),
+    output:
+        quant=str(RESULTS_DIR / "salmon" / "{run}" / "quant.sf"),
+        fastp_json=str(RESULTS_DIR / "fastp" / "{run}" / "fastp.json"),
+        fastp_html=str(RESULTS_DIR / "fastp" / "{run}" / "fastp.html"),
+    params:
+        fastq_ftp=lambda wc: SAMPLES[wc.run]["fastq_ftp"],
+        layout=lambda wc: SAMPLES[wc.run]["library_layout"],
+        salmon_dir=lambda wc: str(RESULTS_DIR / "salmon" / wc.run),
+    log:
+        str(RESULTS_DIR / "logs" / "quantify_{run}.log"),
+    threads: 8
+    shell:
+        r"""
+        set -euo pipefail
+        mkdir -p "$(dirname {output.quant})" "$(dirname {output.fastp_json})" "$(dirname {log})"
+
+        SCRATCH="${{TMPDIR:-/tmp}}/ageing_atlas_{wildcards.run}_$$"
+        mkdir -p "$SCRATCH"
+        trap 'rm -rf "$SCRATCH"' EXIT
+
+        download_fastq() {{
+            local ftp_path="$1"
+            local out_file="$2"
+            local https_url="https://${{ftp_path#ftp://}}"
+            local ftp_url="ftp://${{ftp_path#ftp://}}"
+            if ! aria2c -x 4 -s 4 -k 1M --max-tries=5 --retry-wait=5 \
+                -d "$(dirname "$out_file")" -o "$(basename "$out_file")" "$https_url" >> "{log}" 2>&1; then
+                aria2c -x 2 -s 2 --max-tries=5 --retry-wait=5 \
+                    -d "$(dirname "$out_file")" -o "$(basename "$out_file")" "$ftp_url" >> "{log}" 2>&1
+            fi
+        }}
+
+        IFS=';' read -r -a FASTQ_URLS <<< "{params.fastq_ftp}"
+
+        if [[ "{params.layout}" == "PAIRED" ]]; then
+            if [[ "${{#FASTQ_URLS[@]}}" -lt 2 ]]; then
+                echo "Expected 2 FASTQ URLs for PAIRED run {wildcards.run}, got {params.fastq_ftp}" >> "{log}"
+                exit 1
+            fi
+            download_fastq "${{FASTQ_URLS[0]}}" "$SCRATCH/{wildcards.run}_1.fastq.gz"
+            download_fastq "${{FASTQ_URLS[1]}}" "$SCRATCH/{wildcards.run}_2.fastq.gz"
+
+            fastp \
+                -i "$SCRATCH/{wildcards.run}_1.fastq.gz" \
+                -I "$SCRATCH/{wildcards.run}_2.fastq.gz" \
+                -o "$SCRATCH/{wildcards.run}_clean_1.fastq.gz" \
+                -O "$SCRATCH/{wildcards.run}_clean_2.fastq.gz" \
+                --detect_adapter_for_pe \
+                --thread {threads} \
+                --json "{output.fastp_json}" \
+                --html "{output.fastp_html}" >> "{log}" 2>&1
+
+            rm -f "$SCRATCH/{wildcards.run}_1.fastq.gz" "$SCRATCH/{wildcards.run}_2.fastq.gz"
+
+            salmon quant \
+                -i "{input.index_dir}" \
+                -l A \
+                -1 "$SCRATCH/{wildcards.run}_clean_1.fastq.gz" \
+                -2 "$SCRATCH/{wildcards.run}_clean_2.fastq.gz" \
+                --gcBias \
+                --seqBias \
+                --validateMappings \
+                -p {threads} \
+                -o "{params.salmon_dir}" >> "{log}" 2>&1
+
+            rm -f "$SCRATCH/{wildcards.run}_clean_1.fastq.gz" "$SCRATCH/{wildcards.run}_clean_2.fastq.gz"
+        else
+            download_fastq "${{FASTQ_URLS[0]}}" "$SCRATCH/{wildcards.run}.fastq.gz"
+
+            fastp \
+                -i "$SCRATCH/{wildcards.run}.fastq.gz" \
+                -o "$SCRATCH/{wildcards.run}_clean.fastq.gz" \
+                --thread {threads} \
+                --json "{output.fastp_json}" \
+                --html "{output.fastp_html}" >> "{log}" 2>&1
+
+            rm -f "$SCRATCH/{wildcards.run}.fastq.gz"
+
+            salmon quant \
+                -i "{input.index_dir}" \
+                -l A \
+                -r "$SCRATCH/{wildcards.run}_clean.fastq.gz" \
+                --gcBias \
+                --seqBias \
+                --validateMappings \
+                -p {threads} \
+                -o "{params.salmon_dir}" >> "{log}" 2>&1
+
+            rm -f "$SCRATCH/{wildcards.run}_clean.fastq.gz"
+        fi
+        """
+
+
+rule harmonize_and_validate:
+    input:
+        quants=expand(str(RESULTS_DIR / "salmon" / "{run}" / "quant.sf"), run=RUNS),
+        samples=SAMPLES_TSV,
+        gtf=str(GENCODE_DIR / "gencode.v47.annotation.gtf.gz"),
+    output:
+        senmayo=str(RESULTS_DIR / "harmonized" / "senmayo_scores.tsv"),
+        sex_qc=str(RESULTS_DIR / "harmonized" / "sex_inference_qc.tsv"),
+        counts=str(RESULTS_DIR / "harmonized" / "gene_counts.parquet"),
+        tpm=str(RESULTS_DIR / "harmonized" / "gene_tpm.parquet"),
+        combat=str(RESULTS_DIR / "harmonized" / "gene_log2tpm_combat.parquet"),
+        pca_plot=str(RESULTS_DIR / "validation" / "pca_before_after_pycombat.png"),
+        senmayo_plot=str(RESULTS_DIR / "validation" / "senmayo_vs_age.png"),
+        sex_plot=str(RESULTS_DIR / "validation" / "sex_inference_scatter.png"),
+    log:
+        str(RESULTS_DIR / "logs" / "harmonize_and_validate.log"),
+    threads: 4
+    shell:
+        r"""
+        set -euo pipefail
+        mkdir -p "$(dirname {log})"
+        python3 scripts/harmonize_and_validate.py \
+            --samples "{input.samples}" \
+            --salmon-dir "{RESULTS_DIR}/salmon" \
+            --gtf "{input.gtf}" \
+            --outdir "{RESULTS_DIR}" > "{log}" 2>&1
+        """

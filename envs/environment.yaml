@@ -1,0 +1,29 @@
+name: ageing-atlas
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  - python>=3.10,<3.13
+  - pip
+  - snakemake>=8.0
+  - snakemake-executor-plugin-slurm
+  - salmon>=1.10
+  - fastp>=0.23
+  - aria2>=1.36
+  - pandas>=2.1
+  - pyarrow>=14.0
+  - numpy>=1.26
+  - scipy>=1.11
+  - statsmodels>=0.14
+  - requests>=2.31
+  - beautifulsoup4>=4.12
+  - lxml>=5.0
+  - pyyaml>=6.0
+  - scanpy>=1.10
+  - anndata>=0.10
+  - gseapy>=1.1
+  - matplotlib>=3.8
+  - seaborn>=0.13
+  - pip:
+      - pycombat>=0.20

@@ -1,0 +1,40 @@
+# Snakemake >=8 Slurm profile for University of Bristol BluePebble HPC.
+# Usage:
+#   conda activate ageing-atlas
+#   snakemake --snakefile workflow/Snakefile --profile workflow/slurm_profile
+
+executor: slurm
+jobs: 48
+latency-wait: 60
+retries: 2
+keep-going: true
+rerun-incomplete: true
+printshellcmds: true
+use-conda: false
+
+default-resources:
+  slurm_partition: "compute"
+  runtime: 120
+  mem_mb: 16000
+  cpus_per_task: 4
+  tasks: 1
+
+set-threads:
+  download_gencode_refs: 4
+  build_salmon_index: 16
+  quantify_sample: 8
+  harmonize_and_validate: 4
+
+set-resources:
+  download_gencode_refs:
+    mem_mb: 8000
+    runtime: 60
+  build_salmon_index:
+    mem_mb: 64000
+    runtime: 180
+  quantify_sample:
+    mem_mb: 32000
+    runtime: 180
+  harmonize_and_validate:
+    mem_mb: 32000
+    runtime: 120

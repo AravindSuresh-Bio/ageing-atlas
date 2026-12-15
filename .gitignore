@@ -1,0 +1,15 @@
+*.fastq
+*.fastq.gz
+*.fq.gz
+*.bam
+*.sam
+*.sf
+*.parquet
+*.tar.gz
+*.fa
+*.fa.gz
+results/
+.snakemake/
+__pycache__/
+*.pyc
+.env
