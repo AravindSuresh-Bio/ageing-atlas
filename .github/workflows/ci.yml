@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    name: Validate pipeline & manifest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install validation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyyaml "snakemake>=8.0"
+
+      - name: Syntax-check Python scripts
+        run: python -m py_compile scripts/*.py
+
+      - name: Validate YAML configs
+        run: |
+          python - <<'PY'
+          import pathlib, yaml
+          for path in [
+              "config/cohorts.yaml",
+              "envs/environment.yaml",
+              "workflow/slurm_profile/config.yaml",
+          ]:
+              data = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
+              assert isinstance(data, dict) and data, f"Empty or invalid YAML: {path}"
+              print(f"OK: {path}")
+          PY
+
+      - name: Validate sample manifest and cohort summary
+        run: |
+          python - <<'PY'
+          import csv, collections, pathlib
+          required = {
+              "run_accession", "study_accession", "geo_accession",
+              "library_layout", "tissue", "age_years", "sex",
+              "fastq_ftp", "fastq_bytes",
+          }
+          with pathlib.Path("config/samples.tsv").open(encoding="utf-8") as fh:
+              reader = csv.DictReader(fh, delimiter="\t")
+              missing = required - set(reader.fieldnames or [])
+              assert not missing, f"Missing columns in samples.tsv: {sorted(missing)}"
+              rows = list(reader)
+          assert rows, "samples.tsv has no rows"
+          runs = [r["run_accession"].strip() for r in rows]
+          assert len(runs) == len(set(runs)), "Duplicate run_accession found"
+          counts = collections.Counter()
+          for r in rows:
+              layout = r["library_layout"].strip()
+              assert layout in {"SINGLE", "PAIRED"}, f"Bad layout: {layout}"
+              assert r["fastq_ftp"].strip(), f"Empty fastq_ftp for {r['run_accession']}"
+              float(r["age_years"])
+              counts[(r["geo_accession"].strip(), r["tissue"].strip())] += 1
+          with pathlib.Path("config/cohort_summary.tsv").open(encoding="utf-8") as fh:
+              summary = list(csv.DictReader(fh, delimiter="\t"))
+          assert len(summary) == 8, f"Expected 8 cohorts, got {len(summary)}"
+          total_retained = sum(int(s["retained_samples"]) for s in summary)
+          assert total_retained == len(rows), f"Mismatch: summary={total_retained} vs samples={len(rows)}"
+          for s in summary:
+              key = (s["geo_accession"].strip(), s["tissue"].strip())
+              assert counts[key] == int(s["retained_samples"]), f"Count mismatch for {key}"
+          print(f"OK: {len(summary)} cohorts, {len(rows)} unique samples verified.")
+          PY
+
+      - name: Snakemake dry-run (DAG check)
+        run: snakemake --snakefile workflow/Snakefile --cores 1 --dry-run --quiet
+
+      - name: Snakemake lint (advisory)
+        continue-on-error: true
+        run: snakemake --snakefile workflow/Snakefile --lint
