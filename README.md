@@ -1,5 +1,7 @@
 # ageing-atlas
 
+[![CI](https://github.com/AravindSuresh-Bio/ageing-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/AravindSuresh-Bio/ageing-atlas/actions/workflows/ci.yml)
+
 Reproducible **Snakemake + SLURM** workflow and harmonized multi-cohort manifest for human ageing RNA-seq quantification (**8 cohorts, 456 samples**).
 
 Built for decoy-aware **GRCh38 / GENCODE v47** quantification with **Salmon** on the University of Bristol **BluePebble HPC** cluster. Raw `.fastq.gz` files are streamed per sample into node-local scratch storage, QC-trimmed with `fastp`, quantified with Salmon, and deleted immediately after quantification to keep disk footprint minimal.
